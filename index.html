@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CineSync - Assista Filmes com Amigos Online</title>
+    <meta name="description" content="Assista filmes e séries sincronizados com amigos. Video chamada e chat integrados. 100% gratuito.">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- PeerJS -->
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        
+        * { 
+            font-family: 'Inter', sans-serif; 
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 100%);
+            color: #ffffff;
+            min-height: 100vh;
+            margin: 0;
+        }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .neon-glow {
+            box-shadow: 0 0 30px rgba(102, 126, 234, 0.6);
+        }
+        
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        
+        .participant-video {
+            position: relative;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+        
+        .participant-video::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 12px;
+            padding: 2px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            pointer-events: none;
+        }
+        
+        .control-btn {
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+        
+        .chat-message {
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        
+        .pulse-ring {
+            position: absolute;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 0.8; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+        
+        .room-code {
+            font-family: 'Courier New', monospace;
+            letter-spacing: 0.2em;
+            text-shadow: 0 0 10px rgba(102, 126, 234, 0.5);
+        }
+        
+        .connection-status {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            z-index: 100;
+            transition: all 0.3s;
+        }
+        
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        
+        .online { background: #10b981; box-shadow: 0 0 10px #10b981; }
+        .connecting { background: #f59e0b; animation: blink 1s infinite; }
+        .offline { background: #ef4444; }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        
+        #localVideo, .remote-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .video-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.8), transparent);
+            padding: 8px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        
+        .participant-video:hover .video-overlay {
+            opacity: 1;
+        }
+        
+        .progress-bar {
+            height: 4px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 2px;
+            cursor: pointer;
+            position: relative;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 2px;
+            transition: width 0.1s;
+            position: relative;
+        }
+        
+        .floating-emoji {
+            position: fixed;
+            pointer-events: none;
+            animation: floatUp 2s ease-out forwards;
+            z-index: 1000;
+        }
+        
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            100% { transform: translateY(-100px) scale(1.5); opacity: 0; }
+        }
+        
+        .typing-indicator span {
+            animation: typingBounce 1.4s infinite both;
+        }
+        
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        
+        @keyframes typingBounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255,255,255,0.3);
+        }
+        
+        .tooltip {
+            position: relative;
+        }
+        
+        .tooltip:hover::after {
+            content: attr(data-tip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 4px 8px;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            font-size: 12px;
+            border-radius: 4px;
+            white-space: nowrap;
+            margin-bottom: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Connection Status -->
+    <div id="connectionStatus" class="connection-status glass-panel px-4 py-2 rounded-full hidden">
+        <span class="status-dot connecting"></span>
+        <span id="statusText" class="text-sm font-medium">Conectando...</span>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="glass-panel border-b border-white/10 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-3 cursor-pointer" onclick="goHome()">
+                    <div class="relative">
+                        <div class="absolute inset-0 bg-gradient-to-r from-purple-500 to-blue-500 rounded-lg blur opacity-75 animate-pulse"></div>
+                        <div class="relative bg-gray-900 rounded-lg p-2">
+                            <i class="fas fa-play-circle text-2xl text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-blue-400"></i>
+                        </div>
+                    </div>
+                    <span class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-blue-400">CineSync</span>
+                    <span class="px-2 py-0.5 text-xs bg-green-500/20 text-green-400 rounded-full border border-green-500/30 font-bold">ONLINE</span>
+                </div>
+                
+                <div id="roomInfo" class="hidden flex items-center space-x-4">
+                    <div class="flex items-center space-x-2 px-4 py-2 glass-panel rounded-full cursor-pointer hover:bg-white/10 transition-colors" onclick="copyRoomCode()" title="Clique para copiar">
+                        <span class="text-gray-400 text-sm">Sala:</span>
+                        <span id="displayRoomCode" class="room-code text-purple-400 font-bold text-lg"></span>
+                        <i class="fas fa-copy text-gray-400 text-xs ml-1"></i>
+                    </div>
+                    <div class="flex items-center space-x-2 glass-panel px-3 py-1 rounded-full">
+                        <span class="status-dot online"></span>
+                        <span id="userCount" class="text-sm text-gray-300 font-medium">1 online</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center space-x-4">
+                    <button onclick="toggleHelp()" class="p-2 text-gray-400 hover:text-white transition-colors tooltip" data-tip="Ajuda">
+                        <i class="fas fa-question-circle text-xl"></i>
+                    </button>
+                    <div class="h-8 w-8 rounded-full gradient-bg p-0.5 cursor-pointer hover:scale-110 transition-transform">
+                        <div class="h-full w-full rounded-full bg-gray-900 flex items-center justify-center text-xs font-bold" id="userAvatar">
+                            EU
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <!-- Landing Page -->
+        <div id="landingPage" class="text-center py-12">
+            <div class="mb-6 inline-block">
+                <div class="w-28 h-28 mx-auto mb-4 rounded-full gradient-bg flex items-center justify-center relative">
+                    <div class="pulse-ring absolute inset-0 gradient-bg"></div>
+                    <i class="fas fa-play text-4xl text-white relative z-10 ml-1"></i>
+                </div>
+            </div>
+            
+            <h1 class="text-4xl md:text-6xl font-bold mb-4">
+                <span class="bg-clip-text text-transparent bg-gradient-to-r from-purple-400 via-pink-400 to-blue-400">Assista Juntos</span>
+                <br>
+                <span class="text-white">Online em Tempo Real</span>
+            </h1>
+            
+            <p class="text-lg text-gray-400 max-w-2xl mx-auto mb-8">
+                Crie uma sala, compartilhe o link e assista filmes perfeitamente sincronizados com video chamada HD.
+                <br><span class="text-sm text-purple-400 mt-2 block">✨ Gratuito • Sem cadastro • Funciona em qualquer dispositivo</span>
+            </p>
+            
+            <div class="flex flex-col sm:flex-row justify-center gap-4 max-w-md mx-auto mb-10">
+                <button onclick="createRoom()" class="group relative px-8 py-4 gradient-bg rounded-2xl font-bold text-lg shadow-lg hover:shadow-purple-500/50 transition-all hover:scale-105 overflow-hidden">
+                    <div class="absolute inset-0 bg-white opacity-0 group-hover:opacity-20 transition-opacity"></div>
+                    <i class="fas fa-plus-circle mr-2"></i>Criar Sala
+                </button>
+                <button onclick="showJoinModal()" class="px-8 py-4 glass-panel rounded-2xl font-bold text-lg hover:bg-white/10 transition-all hover:scale-105 border border-white/20">
+                    <i class="fas fa-sign-in-alt mr-2"></i>Entrar na Sala
+                </button>
+            </div>
+
+            <!-- How it works -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto text-left">
+                <div class="glass-panel p-5 rounded-2xl border border-white/5">
+                    <div class="flex items-center space-x-3 mb-3">
+                        <div class="w-10 h-10 rounded-full gradient-bg flex items-center justify-center text-lg font-bold">1</div>
+                        <h3 class="font-bold text-lg">Crie uma Sala</h3>
+                    </div>
+                    <p class="text-gray-400 text-sm">Clique em "Criar Sala" e um código único será gerado automaticamente.</p>
+                </div>
+                <div class="glass-panel p-5 rounded-2xl border border-white/5">
+                    <div class="flex items-center space-x-3 mb-3">
+                        <div class="w-10 h-10 rounded-full gradient-bg flex items-center justify-center text-lg font-bold">2</div>
+                        <h3 class="font-bold text-lg">Convide Amigos</h3>
+                    </div>
+                    <p class="text-gray-400 text-sm">Envie o código ou link para seus amigos entrarem instantaneamente.</p>
+                </div>
+                <div class="glass-panel p-5 rounded-2xl border border-white/5">
+                    <div class="flex items-center space-x-3 mb-3">
+                        <div class="w-10 h-10 rounded-full gradient-bg flex items-center justify-center text-lg font-bold">3</div>
+                        <h3 class="font-bold text-lg">Assista Junto</h3>
+                    </div>
+                    <p class="text-gray-400 text-sm">Carregue um vídeo e assista sincronizado com chat e video chamada.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Room Interface -->
+        <div id="roomInterface" class="hidden space-y-4">
+            
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[calc(100vh-140px)] min-h-[500px]">
+                
+                <!-- Video Section -->
+                <div class="lg:col-span-2 flex flex-col space-y-3">
+                    <!-- Video Player -->
+                    <div class="video-container flex-1 glass-panel neon-glow relative group" id="videoPlayerContainer">
+                        <div id="videoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-4">
+                            <div class="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mb-4 animate-pulse">
+                                <i class="fas fa-film text-4xl text-gray-600"></i>
+                            </div>
+                            <p class="text-gray-400 mb-4 text-center">Nenhum vídeo selecionado</p>
+                            <div class="flex flex-wrap justify-center gap-2">
+                                <input type="file" id="videoInput" accept="video/*" class="hidden" onchange="loadVideo(event)">
+                                <button onclick="document.getElementById('videoInput').click()" class="px-5 py-2.5 gradient-bg rounded-xl font-semibold hover:opacity-90 transition-opacity flex items-center text-sm">
+                                    <i class="fas fa-upload mr-2"></i>Carregar Vídeo
+                                </button>
+                                <button onclick="showUrlModal()" class="px-5 py-2.5 glass-panel rounded-xl font-semibold hover:bg-white/10 transition-colors border border-white/20 flex items-center text-sm">
+                                    <i class="fas fa-link mr-2"></i>Colar Link
+                                </button>
+                            </div>
+                            <p class="mt-3 text-xs text-gray-500">Arraste um arquivo de vídeo aqui</p>
+                        </div>
+                        
+                        <video id="mainVideo" class="w-full h-full hidden" playsinline></video>
+                        
+                        <!-- Loading -->
+                        <div id="loadingOverlay" class="absolute inset-0 bg-black/90 flex items-center justify-center hidden z-30">
+                            <div class="text-center">
+                                <div class="w-14 h-14 border-4 border-purple-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+                                <p class="text-purple-400 font-medium text-sm">Sincronizando...</p>
+                            </div>
+                        </div>
+
+                        <!-- Controls -->
+                        <div id="videoControls" class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-4 opacity-0 group-hover:opacity-100 transition-opacity hidden">
+                            <div class="progress-bar mb-3" onclick="seekVideo(event)">
+                                <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center space-x-2">
+                                    <button onclick="togglePlay()" class="control-btn w-10 h-10 rounded-full gradient-bg flex items-center justify-center text-white shadow-lg">
+                                        <i id="playIcon" class="fas fa-play"></i>
+                                    </button>
+                                    <button onclick="skip(-10)" class="control-btn w-8 h-8 rounded-full glass-panel flex items-center justify-center text-white/80 hover:text-white text-sm">
+                                        <i class="fas fa-backward"></i>
+                                    </button>
+                                    <button onclick="skip(10)" class="control-btn w-8 h-8 rounded-full glass-panel flex items-center justify-center text-white/80 hover:text-white text-sm">
+                                        <i class="fas fa-forward"></i>
+                                    </button>
+                                    <div class="flex items-center space-x-1 group/volume">
+                                        <button onclick="toggleMute()" class="control-btn w-8 h-8 flex items-center justify-center text-white/80 hover:text-white">
+                                            <i id="volumeIcon" class="fas fa-volume-up text-sm"></i>
+                                        </button>
+                                        <input type="range" min="0" max="100" value="100" class="w-0 group-hover/volume:w-16 transition-all h-1 bg-white/30 rounded-lg appearance-none cursor-pointer accent-purple-500" oninput="setVolume(this.value)">
+                                    </div>
+                                    <span id="timeDisplay" class="text-xs text-white/70 font-mono ml-2">00:00 / 00:00</span>
+                                </div>
+                                
+                                <div class="flex items-center space-x-2">
+                                    <div id="syncStatus" class="hidden sm:flex items-center space-x-1 px-2 py-1 rounded-full bg-green-500/20 text-green-400 text-xs">
+                                        <i class="fas fa-sync-alt text-xs"></i>
+                                        <span>Sincronizado</span>
+                                    </div>
+                                    <button onclick="toggleFullscreen()" class="control-btn w-8 h-8 flex items-center justify-center text-white/80 hover:text-white">
+                                        <i class="fas fa-expand text-sm"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Video Info -->
+                    <div class="glass-panel rounded-xl p-3 flex items-center justify-between">
+                        <div class="flex-1 min-w-0 mr-4">
+                            <h2 id="videoTitle" class="text-base font-bold truncate mb-0.5">Nenhum vídeo selecionado</h2>
+                            <p id="videoMeta" class="text-xs text-gray-400">Carregue um vídeo para começar</p>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button onclick="toggleLike()" class="p-2.5 rounded-lg glass-panel hover:bg-red-500/20 hover:text-red-400 transition-all group">
+                                <i id="likeIcon" class="far fa-heart text-lg group-hover:scale-110 transition-transform"></i>
+                            </button>
+                            <button onclick="shareRoom()" class="p-2.5 rounded-lg glass-panel hover:bg-blue-500/20 hover:text-blue-400 transition-all" title="Copiar link">
+                                <i class="fas fa-share-alt text-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sidebar -->
+                <div class="flex flex-col space-y-3 h-full overflow-hidden">
+                    
+                    <!-- Video Call -->
+                    <div class="glass-panel rounded-xl p-3 flex-shrink-0">
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="font-semibold text-sm flex items-center">
+                                <i class="fas fa-video mr-2 text-purple-400"></i>
+                                Participantes
+                            </h3>
+                            <div class="flex space-x-1">
+                                <button onclick="toggleCamera()" id="camBtn" class="w-8 h-8 rounded-lg glass-panel hover:bg-white/10 transition-colors text-green-400 flex items-center justify-center text-xs" title="Câmera">
+                                    <i class="fas fa-video"></i>
+                                </button>
+                                <button onclick="toggleMic()" id="micBtn" class="w-8 h-8 rounded-lg glass-panel hover:bg-white/10 transition-colors text-green-400 flex items-center justify-center text-xs" title="Microfone">
+                                    <i class="fas fa-microphone"></i>
+                                </button>
+                                <button onclick="leaveRoom()" class="w-8 h-8 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center text-xs" title="Sair">
+                                    <i class="fas fa-phone-slash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div id="videoGrid" class="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                            <!-- Local Video -->
+                            <div class="participant-video aspect-video relative group active">
+                                <video id="localVideo" autoplay muted playsinline class="remote-video"></video>
+                                <div class="video-overlay flex items-center justify-between">
+                                    <span class="text-xs font-medium text-white/90">Você</span>
+                                    <i id="localMicIcon" class="fas fa-microphone text-xs text-white/70"></i>
+                                </div>
+                                <div id="localVideoOff" class="absolute inset-0 flex items-center justify-center bg-gray-800 hidden">
+                                    <div class="w-12 h-12 rounded-full gradient-bg flex items-center justify-center text-lg font-bold">
+                                        EU
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chat -->
+                    <div class="glass-panel rounded-xl flex-1 flex flex-col min-h-0">
+                        <div class="p-3 border-b border-white/10 flex items-center justify-between">
+                            <h3 class="font-semibold text-sm flex items-center">
+                                <i class="fas fa-comments mr-2 text-blue-400"></i>
+                                Chat
+                            </h3>
+                            <span id="typingStatus" class="text-xs text-gray-500 hidden">
+                                <span class="typing-indicator">
+                                    Digitando<span>.</span><span>.</span><span>.</span>
+                                </span>
+                            </span>
+                        </div>
+                        
+                        <div id="chatMessages" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-0">
+                            <div class="text-center text-xs text-gray-500 my-2">
+                                <span class="bg-white/5 px-3 py-1 rounded-full">Bem-vindo ao chat!</span>
+                            </div>
+                        </div>
+                        
+                        <div class="p-3 border-t border-white/10">
+                            <div class="flex space-x-2 mb-2">
+                                <input type="text" id="chatInput" placeholder="Digite uma mensagem..." 
+                                    class="flex-1 bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-purple-500/50 transition-colors"
+                                    onkeypress="handleChatKey(event)" oninput="handleTyping()">
+                                <button onclick="sendMessage()" class="px-3 gradient-bg rounded-lg hover:opacity-90 transition-opacity">
+                                    <i class="fas fa-paper-plane text-sm"></i>
+                                </button>
+                            </div>
+                            <div class="flex justify-center space-x-3">
+                                <button onclick="sendReaction('❤️')" class="hover:scale-125 transition-transform">❤️</button>
+                                <button onclick="sendReaction('😂')" class="hover:scale-125 transition-transform">😂</button>
+                                <button onclick="sendReaction('😮')" class="hover:scale-125 transition-transform">😮</button>
+                                <button onclick="sendReaction('👏')" class="hover:scale-125 transition-transform">👏</button>
+                                <button onclick="sendReaction('🔥')" class="hover:scale-125 transition-transform">🔥</button>
+                                <button onclick="sendReaction('🍿')" class="hover:scale-125 transition-transform">🍿</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modals -->
+    
+    <!-- Create Room -->
+    <div id="createModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full border border-purple-500/30">
+            <div class="text-center">
+                <div class="w-16 h-16 mx-auto mb-4 rounded-full gradient-bg flex items-center justify-center relative">
+                    <div class="pulse-ring absolute inset-0 gradient-bg"></div>
+                    <i class="fas fa-door-open text-2xl text-white relative z-10"></i>
+                </div>
+                <h2 class="text-xl font-bold mb-2">Sala Criada!</h2>
+                <p class="text-gray-400 mb-4 text-sm">Compartilhe este código:</p>
+                
+                <div class="bg-black/40 rounded-xl p-4 mb-4 border-2 border-purple-500/50 relative group cursor-pointer" onclick="copyRoomCode()">
+                    <span id="roomCodeDisplay" class="room-code text-3xl font-bold text-purple-400 block"></span>
+                    <p class="text-xs text-gray-500 mt-1">Clique para copiar</p>
+                </div>
+                
+                <div class="space-y-2">
+                    <button onclick="enterRoom()" class="w-full py-3 gradient-bg rounded-xl font-bold hover:opacity-90 transition-opacity shadow-lg shadow-purple-500/30">
+                        Entrar na Sala
+                    </button>
+                    <button onclick="closeCreateModal()" class="w-full py-2.5 glass-panel rounded-xl font-medium hover:bg-white/5 transition-colors text-gray-400 text-sm">
+                        Fechar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Join Room -->
+    <div id="joinModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full border border-white/10">
+            <div class="text-center">
+                <h2 class="text-xl font-bold mb-2">Entrar na Sala</h2>
+                <p class="text-gray-400 mb-4 text-sm">Digite o código de 6 caracteres:</p>
+                
+                <input type="text" id="joinCodeInput" placeholder="ABC123" maxlength="6"
+                    class="w-full bg-black/40 border-2 border-white/10 rounded-xl px-4 py-3 text-center text-2xl font-bold tracking-widest uppercase focus:outline-none focus:border-purple-500/50 transition-colors mb-4 text-purple-400 placeholder-gray-600"
+                    oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')">
+                
+                <div class="space-y-2">
+                    <button onclick="joinRoom()" class="w-full py-3 gradient-bg rounded-xl font-bold hover:opacity-90 transition-opacity">
+                        Entrar
+                    </button>
+                    <button onclick="closeJoinModal()" class="w-full py-2.5 glass-panel rounded-xl font-medium hover:bg-white/5 transition-colors text-gray-400 text-sm">
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- URL Modal -->
+    <div id="urlModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full border border-white/10">
+            <div class="text-center">
+                <h2 class="text-xl font-bold mb-2">Carregar URL</h2>
+                <p class="text-gray-400 mb-4 text-sm">Cole o link direto do vídeo (MP4, WebM):</p>
+                
+                <input type="text" id="videoUrlInput" placeholder="https://exemplo.com/video.mp4"
+                    class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-purple-500/50 transition-colors mb-4">
+                
+                <div class="space-y-2">
+                    <button onclick="loadFromUrl()" class="w-full py-3 gradient-bg rounded-xl font-bold hover:opacity-90 transition-opacity">
+                        Carregar
+                    </button>
+                    <button onclick="closeUrlModal()" class="w-full py-2.5 glass-panel rounded-xl font-medium hover:bg-white/5 transition-colors text-gray-400 text-sm">
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="helpModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-lg w-full border border-white/10 max-h-[85vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold">Como Usar</h2>
+                <button onclick="toggleHelp()" class="text-gray-400 hover:text-white">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-4 text-sm text-gray-300">
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 rounded-full gradient-bg flex items-center justify-center flex-shrink-0 font-bold text-xs">1</div>
+                    <div>
+                        <h4 class="font-semibold text-white mb-1">Crie uma Sala</h4>
+                        <p>Clique em "Criar Sala" e um código único será gerado.</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 rounded-full gradient-bg flex items-center justify-center flex-shrink-0 font-bold text-xs">2</div>
+                    <div>
+                        <h4 class="font-semibold text-white mb-1">Convide Amigos</h4>
+                        <p>Envie o código ou o link completo para seus amigos.</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 rounded-full gradient-bg flex items-center justify-center flex-shrink-0 font-bold text-xs">3</div>
+                    <div>
+                        <h4 class="font-semibold text-white mb-1">Carregue o Vídeo</h4>
+                        <p>Arraste um arquivo MP4 ou cole um link de vídeo direto.</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 rounded-full gradient-bg flex items-center justify-center flex-shrink-0 font-bold text-xs">4</div>
+                    <div>
+                        <h4 class="font-semibold text-white mb-1">Assista Junto</h4>
+                        <p>O vídeo sincroniza automaticamente para todos!</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-6 pt-4 border-t border-white/10">
+                <h4 class="font-semibold text-white mb-3">Atalhos:</h4>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="flex justify-between glass-panel px-3 py-2 rounded-lg">
+                        <span>Espaço</span>
+                        <span class="text-gray-500">Play/Pause</span>
+                    </div>
+                    <div class="flex justify-between glass-panel px-3 py-2 rounded-lg">
+                        <span>F</span>
+                        <span class="text-gray-500">Tela Cheia</span>
+                    </div>
+                    <div class="flex justify-between glass-panel px-3 py-2 rounded-lg">
+                        <span>M</span>
+                        <span class="text-gray-500">Mutar</span>
+                    </div>
+                    <div class="flex justify-between glass-panel px-3 py-2 rounded-lg">
+                        <span>Setas</span>
+                        <span class="text-gray-500">±5 segundos</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed bottom-4 right-4 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <div class="glass-panel px-4 py-3 rounded-xl flex items-center space-x-3 shadow-2xl border border-purple-500/30">
+            <i id="toastIcon" class="fas fa-check-circle text-green-400"></i>
+            <span id="toastMessage" class="font-medium text-sm">Notificação</span>
+        </div>
+    </div>
+
+    <script>
+        // Global Variables
+        let peer = null;
+        let connections = [];
+        let localStream = null;
+        let currentRoom = null;
+        let isHost = false;
+        let videoSyncInterval = null;
+        let isCameraOn = true;
+        let isMicOn = true;
+        let myPeerId = null;
+        
+        // DOM Elements
+        const localVideo = document.getElementById('localVideo');
+        const mainVideo = document.getElementById('mainVideo');
+        const videoGrid = document.getElementById('videoGrid');
+        const chatMessages = document.getElementById('chatMessages');
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            // Check URL for room code
+            const urlParams = new URLSearchParams(window.location.search);
+            const roomCode = urlParams.get('room');
+            if (roomCode) {
+                document.getElementById('joinCodeInput').value = roomCode;
+                setTimeout(() => showJoinModal(), 500);
+            }
+            
+            setupDragAndDrop();
+        });
+        
+        // Initialize PeerJS with public server
+        function initPeer(roomCode, isCreator) {
+            currentRoom = roomCode;
+            isHost = isCreator;
+            
+            showConnectionStatus('connecting', 'Conectando...');
+            
+            // Use PeerJS cloud server (free)
+            const peerId = isCreator ? 'cinesync_' + roomCode : 'cinesync_' + roomCode + '_' + Math.random().toString(36).substr(2, 5);
+            myPeerId = peerId;
+            
+            peer = new Peer(peerId, {
+                host: '0.peerjs.com',
+                port: 443,
+                secure: true,
+                debug: 2,
+                config: {
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' },
+                        { urls: 'stun:stun2.l.google.com:19302' }
+                    ]
+                }
+            });
+            
+            peer.on('open', (id) => {
+                console.log('Peer connected:', id);
+                showConnectionStatus('online', 'Conectado');
+                setTimeout(() => hideConnectionStatus(), 2000);
+                
+                if (isCreator) {
+                    showToast('Sala criada! Aguardando amigos...', 'success');
+                } else {
+                    connectToHost('cinesync_' + roomCode);
+                }
+            });
+            
+            peer.on('connection', (conn) => {
+                handleConnection(conn);
+            });
+            
+            peer.on('call', (call) => {
+                if (localStream) {
+                    call.answer(localStream);
+                } else {
+                    call.answer();
+                }
+                handleVideoCall(call);
+            });
+            
+            peer.on('error', (err) => {
+                console.error('Peer error:', err);
+                showConnectionStatus('offline', 'Erro');
+                showToast('Erro de conexão: ' + err.message, 'error');
+            });
+            
+            peer.on('disconnected', () => {
+                showConnectionStatus('offline', 'Desconectado');
+                showToast('Conexão perdida. Tentando reconectar...', 'warning');
+                peer.reconnect();
+            });
+        }
+        
+        function connectToHost(hostId) {
+            showToast('Conectando à sala...', 'info');
+            
+            const conn = peer.connect(hostId, {
+                reliable: true,
+                metadata: { 
+                    type: 'join',
+                    timestamp: Date.now()
+                }
+            });
+            
+            conn.on('open', () => {
+                console.log('Connected to host');
+                handleConnection(conn);
+                showToast('Conectado com sucesso!', 'success');
+                
+                // Request sync
+                setTimeout(() => {
+                    conn.send({ type: 'request_sync' });
+                }, 1000);
+            });
+            
+            conn.on('error', (err) => {
+                console.error('Connection error:', err);
+                showToast('Erro ao conectar. Verifique o código.', 'error');
+            });
+        }
+        
+        function handleConnection(conn) {
+            // Prevent duplicate connections
+            const existing = connections.find(c => c.peer === conn.peer);
+            if (existing) return;
+            
+            connections.push(conn);
+            updateUserCount();
+            
+            conn.on('data', (data) => {
+                handleData(data, conn);
+            });
+            
+            conn.on('close', () => {
+                connections = connections.filter(c => c !== conn);
+                removeRemoteVideo(conn.peer);
+                updateUserCount();
+                addSystemMessage('Um participante saiu');
+            });
+            
+            // Send video state if host
+            if (isHost && mainVideo.src) {
+                setTimeout(() => broadcastVideoState(), 500);
+            }
+            
+            // Initiate video call
+            if (localStream) {
+                const call = peer.call(conn.peer, localStream);
+                handleVideoCall(call);
+            } else {
+                // Call anyway, answer will be empty until stream ready
+                const call = peer.call(conn.peer, new MediaStream());
+                handleVideoCall(call);
+            }
+            
+            // Notify others
+            broadcast({
+                type: 'user_joined',
+                name: 'Novo participante',
+                peerId: conn.peer
+            }, conn);
+        }
+        
+        function handleData(data, fromConn) {
+            switch(data.type) {
+                case 'chat':
+                    addChatMessage(data.name || 'Amigo', data.text, false);
+                    showTypingIndicator(false);
+                    break;
+                    
+                case 'reaction':
+                    createFloatingEmoji(data.emoji);
+                    addChatMessage(data.name || 'Amigo', data.emoji, false);
+                    break;
+                    
+                case 'video_state':
+                    if (!isHost) syncVideoState(data);
+                    break;
+                    
+                case 'request_sync':
+                    if (isHost) broadcastVideoState();
+                    break;
+                    
+                case 'typing':
+                    showTypingIndicator(data.typing);
+                    break;
+                    
+                case 'user_joined':
+                    addSystemMessage('Novo participante entrou');
+                    break;
+            }
+        }
+        
+        function broadcast(data, excludeConn = null) {
+            connections.forEach(conn => {
+                if (conn !== excludeConn && conn.open) {
+                    conn.send(data);
+                }
+            });
+        }
+        
+        // Video Call
+        function handleVideoCall(call) {
+            if (!call) return;
+            
+            call.on('stream', (remoteStream) => {
+                if (remoteStream.getTracks().length > 0) {
+                    addRemoteVideo(call.peer, remoteStream);
+                }
+            });
+            
+            call.on('close', () => {
+                removeRemoteVideo(call.peer);
+            });
+            
+            call.on('error', (err) => {
+                console.error('Call error:', err);
+            });
+        }
+        
+        function addRemoteVideo(peerId, stream) {
+            const existing = document.getElementById('video-' + peerId);
+            if (existing) {
+                const video = existing.querySelector('video');
+                if (video) video.srcObject = stream;
+                return;
+            }
+            
+            const div = document.createElement('div');
+            div.className = 'participant-video aspect-video relative group active';
+            div.id = 'video-' + peerId;
+            
+            const video = document.createElement('video');
+            video.className = 'remote-video';
+            video.srcObject = stream;
+            video.autoplay = true;
+            video.playsinline = true;
+            
+            div.innerHTML = `
+                <div class="video-overlay flex items-center justify-between">
+                    <span class="text-xs font-medium text-white/90">Amigo</span>
+                    <i class="fas fa-microphone text-xs text-white/70"></i>
+                </div>
+            `;
+            
+            div.insertBefore(video, div.firstChild);
+            videoGrid.appendChild(div);
+            
+            div.style.animation = 'slideIn 0.5s ease-out';
+            updateUserCount();
+        }
+        
+        function removeRemoteVideo(peerId) {
+            const el = document.getElementById('video-' + peerId);
+            if (el) {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+                updateUserCount();
+            }
+        }
+        
+        // Media
+        async function initLocalStream() {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        width: { ideal: 640 }, 
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    },
+                    audio: { 
+                        echoCancellation: true, 
+                        noiseSuppression: true,
+                        sampleRate: 44100
+                    }
+                });
+                
+                localVideo.srcObject = localStream;
+                
+                document.getElementById('camBtn').classList.add('text-green-400');
+                document.getElementById('micBtn').classList.add('text-green-400');
+                
+            } catch (err) {
+                console.error('Media error:', err);
+                showToast('Câmera não disponível. Modo áudio apenas.', 'warning');
+                
+                localVideo.style.display = 'none';
+                document.getElementById('localVideoOff').classList.remove('hidden');
+                
+                // Try audio only
+                try {
+                    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                } catch (e) {
+                    console.log('Audio also failed');
+                }
+            }
+        }
+        
+        function toggleCamera() {
+            if (!localStream) {
+                initLocalStream();
+                return;
+            }
+            
+            const videoTrack = localStream.getVideoTracks()[0];
+            if (videoTrack) {
+                videoTrack.enabled = !videoTrack.enabled;
+                isCameraOn = videoTrack.enabled;
+                
+                const btn = document.getElementById('camBtn');
+                if (isCameraOn) {
+                    btn.classList.remove('text-red-400');
+                    btn.classList.add('text-green-400');
+                    localVideo.style.display = 'block';
+                    document.getElementById('localVideoOff').classList.add('hidden');
+                } else {
+                    btn.classList.remove('text-green-400');
+                    btn.classList.add('text-red-400');
+                    localVideo.style.display = 'none';
+                    document.getElementById('localVideoOff').classList.remove('hidden');
+                }
+            }
+        }
+        
+        function toggleMic() {
+            if (!localStream) return;
+            
+            const audioTrack = localStream.getAudioTracks()[0];
+            if (audioTrack) {
+                audioTrack.enabled = !audioTrack.enabled;
+                isMicOn = audioTrack.enabled;
+                
+                const btn = document.getElementById('micBtn');
+                const icon = document.getElementById('localMicIcon');
+                
+                if (isMicOn) {
+                    btn.classList.remove('text-red-400');
+                    btn.classList.add('text-green-400');
+                    icon.className = 'fas fa-microphone text-xs text-white/70';
+                } else {
+                    btn.classList.remove('text-green-400');
+                    btn.classList.add('text-red-400');
+                    icon.className = 'fas fa-microphone-slash text-xs text-red-400';
+                }
+            }
+        }
+        
+        // Video Player
+        function loadVideo(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            if (!file.type.startsWith('video/')) {
+                showToast('Arquivo inválido. Use MP4, WebM, etc.', 'error');
+                return;
+            }
+            
+            const url = URL.createObjectURL(file);
+            setupVideo(url, file.name);
+        }
+        
+        function showUrlModal() {
+            document.getElementById('urlModal').classList.remove('hidden');
+            document.getElementById('urlModal').classList.add('flex');
+            setTimeout(() => document.getElementById('videoUrlInput').focus(), 100);
+        }
+        
+        function closeUrlModal() {
+            document.getElementById('urlModal').classList.add('hidden');
+            document.getElementById('urlModal').classList.remove('flex');
+        }
+        
+        function loadFromUrl() {
+            const url = document.getElementById('videoUrlInput').value.trim();
+            if (!url) {
+                showToast('URL inválida', 'error');
+                return;
+            }
+            
+            setupVideo(url, 'Vídeo externo');
+            closeUrlModal();
+        }
+        
+        function setupVideo(url, name) {
+            mainVideo.src = url;
+            document.getElementById('videoPlaceholder').classList.add('hidden');
+            mainVideo.classList.remove('hidden');
+            document.getElementById('videoControls').classList.remove('hidden');
+            
+            document.getElementById('videoTitle').textContent = name.replace(/\.[^/.]+$/, "");
+            document.getElementById('videoMeta').textContent = 'Sincronização ativa • Todos veem o mesmo momento';
+            
+            mainVideo.onloadedmetadata = () => {
+                updateTimeDisplay();
+            };
+            
+            mainVideo.ontimeupdate = () => {
+                updateProgressBar();
+                updateTimeDisplay();
+            };
+            
+            mainVideo.onplay = () => {
+                isPlaying = true;
+                updatePlayButton(true);
+                broadcastVideoState();
+            };
+            
+            mainVideo.onpause = () => {
+                isPlaying = false;
+                updatePlayButton(false);
+                broadcastVideoState();
+            };
+            
+            mainVideo.onwaiting = () => {
+                document.getElementById('loadingOverlay').classList.remove('hidden');
+            };
+            
+            mainVideo.onplaying = () => {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+            };
+            
+            showToast('Vídeo carregado!', 'success');
+            addSystemMessage('Novo vídeo adicionado à sala');
+            
+            if (isHost) {
+                setTimeout(() => {
+                    mainVideo.play().catch(() => {
+                        showToast('Clique em Play para iniciar', 'info');
+                    });
+                }, 500);
+            }
+            
+            if (videoSyncInterval) clearInterval(videoSyncInterval);
+            videoSyncInterval = setInterval(() => {
+                if (isHost && !mainVideo.paused) {
+                    broadcastVideoState();
+                }
+            }, 2000);
+        }
+        
+        function syncVideoState(data) {
+            if (!mainVideo.src || isHost) return;
+            
+            const timeDiff = Math.abs(mainVideo.currentTime - data.currentTime);
+            
+            if (timeDiff > 2) {
+                mainVideo.currentTime = data.currentTime;
+            }
+            
+            if (data.isPlaying && mainVideo.paused) {
+                mainVideo.play();
+            } else if (!data.isPlaying && !mainVideo.paused) {
+                mainVideo.pause();
+            }
+            
+            updatePlayButton(data.isPlaying);
+        }
+        
+        function broadcastVideoState() {
+            if (!mainVideo.src) return;
+            
+            broadcast({
+                type: 'video_state',
+                currentTime: mainVideo.currentTime,
+                isPlaying: !mainVideo.paused,
+                duration: mainVideo.duration,
+                timestamp: Date.now()
+            });
+        }
+        
+        function togglePlay() {
+            if (!mainVideo.src) return;
+            
+            if (mainVideo.paused) {
+                mainVideo.play();
+            } else {
+                mainVideo.pause();
+            }
+        }
+        
+        function updatePlayButton(playing) {
+            const icon = document.getElementById('playIcon');
+            icon.className = playing ? 'fas fa-pause' : 'fas fa-play';
+        }
+        
+        function skip(seconds) {
+            if (!mainVideo.src) return;
+            mainVideo.currentTime += seconds;
+            broadcastVideoState();
+        }
+        
+        function seekVideo(event) {
+            if (!mainVideo.src) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            const pos = (event.clientX - rect.left) / rect.width;
+            mainVideo.currentTime = pos * mainVideo.duration;
+            broadcastVideoState();
+        }
+        
+        function setVolume(value) {
+            if (!mainVideo.src) return;
+            mainVideo.volume = value / 100;
+            
+            const icon = document.getElementById('volumeIcon');
+            if (value == 0) icon.className = 'fas fa-volume-mute';
+            else if (value < 50) icon.className = 'fas fa-volume-down';
+            else icon.className = 'fas fa-volume-up';
+        }
+        
+        function toggleMute() {
+            if (!mainVideo.src) return;
+            mainVideo.muted = !mainVideo.muted;
+            
+            const icon = document.getElementById('volumeIcon');
+            icon.className = mainVideo.muted ? 'fas fa-volume-mute text-red-400' : 'fas fa-volume-up';
+        }
+        
+        function toggleFullscreen() {
+            const container = document.getElementById('videoPlayerContainer');
+            if (!document.fullscreenElement) {
+                container.requestFullscreen().catch(() => {
+                    showToast('Tela cheia não suportada', 'error');
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+        
+        function updateProgressBar() {
+            if (!mainVideo.duration) return;
+            const percent = (mainVideo.currentTime / mainVideo.duration) * 100;
+            document.getElementById('progressFill').style.width = percent + '%';
+        }
+        
+        function updateTimeDisplay() {
+            const current = formatTime(mainVideo.currentTime);
+            const total = formatTime(mainVideo.duration);
+            document.getElementById('timeDisplay').textContent = `${current} / ${total}`;
+        }
+        
+        function formatTime(seconds) {
+            if (isNaN(seconds)) return '00:00';
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+        
+        // Chat
+        function handleChatKey(event) {
+            if (event.key === 'Enter') sendMessage();
+        }
+        
+        let typingTimeout = null;
+        function handleTyping() {
+            broadcast({ type: 'typing', typing: true });
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                broadcast({ type: 'typing', typing: false });
+            }, 1000);
+        }
+        
+        function showTypingIndicator(show) {
+            const el = document.getElementById('typingStatus');
+            el.classList.toggle('hidden', !show);
+        }
+        
+        function sendMessage() {
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+            
+            addChatMessage('Você', text, true);
+            input.value = '';
+            
+            broadcast({
+                type: 'chat',
+                name: 'Você',
+                text: text,
+                timestamp: Date.now()
+            });
+        }
+        
+        function sendReaction(emoji) {
+            addChatMessage('Você', emoji, true);
+            createFloatingEmoji(emoji);
+            
+            broadcast({
+                type: 'reaction',
+                name: 'Você',
+                emoji: emoji
+            });
+        }
+        
+        function createFloatingEmoji(emoji) {
+            const el = document.createElement('div');
+            el.className = 'floating-emoji';
+            el.textContent = emoji;
+            el.style.left = Math.random() * 70 + 15 + '%';
+            el.style.top = '50%';
+            el.style.fontSize = '2rem';
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 2000);
+        }
+        
+        function addChatMessage(sender, text, isMe) {
+            const div = document.createElement('div');
+            div.className = 'chat-message flex items-start space-x-2';
+            
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const bgClass = isMe ? 'from-purple-500 to-pink-500' : 'from-blue-500 to-cyan-500';
+            const textClass = isMe ? 'text-purple-400' : 'text-blue-400';
+            
+            div.innerHTML = `
+                <div class="w-7 h-7 rounded-full bg-gradient-to-r ${bgClass} flex items-center justify-center text-xs font-bold flex-shrink-0">
+                    ${sender.charAt(0).toUpperCase()}
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-baseline space-x-2">
+                        <span class="text-xs font-semibold ${textClass}">${sender}</span>
+                        <span class="text-xs text-gray-600">${time}</span>
+                    </div>
+                    <p class="text-sm text-gray-200 break-words">${escapeHtml(text)}</p>
+                </div>
+            `;
+            
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        function addSystemMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-center my-2';
+            div.innerHTML = `<span class="text-xs text-gray-500 bg-white/5 px-3 py-1 rounded-full">${text}</span>`;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Room Management
+        function createRoom() {
+            const code = generateRoomCode();
+            document.getElementById('roomCodeDisplay').textContent = code;
+            document.getElementById('createModal').classList.remove('hidden');
+            document.getElementById('createModal').classList.add('flex');
+            initLocalStream();
+        }
+        
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+        
+        function showJoinModal() {
+            document.getElementById('joinModal').classList.remove('hidden');
+            document.getElementById('joinModal').classList.add('flex');
+            setTimeout(() => document.getElementById('joinCodeInput').focus(), 100);
+            initLocalStream();
+        }
+        
+        function closeCreateModal() {
+            document.getElementById('createModal').classList.add('hidden');
+            document.getElementById('createModal').classList.remove('flex');
+        }
+        
+        function closeJoinModal() {
+            document.getElementById('joinModal').classList.add('hidden');
+            document.getElementById('joinModal').classList.remove('flex');
+        }
+        
+        function enterRoom() {
+            const code = document.getElementById('roomCodeDisplay').textContent;
+            closeCreateModal();
+            startRoom(code, true);
+        }
+        
+        function joinRoom() {
+            const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+            if (code.length < 4) {
+                showToast('Código inválido', 'error');
+                return;
+            }
+            closeJoinModal();
+            startRoom(code, false);
+        }
+        
+        function startRoom(code, creator) {
+            currentRoom = code;
+            
+            document.getElementById('landingPage').classList.add('hidden');
+            document.getElementById('roomInterface').classList.remove('hidden');
+            document.getElementById('roomInfo').classList.remove('hidden');
+            document.getElementById('displayRoomCode').textContent = code;
+            
+            window.history.pushState({}, '', `?room=${code}`);
+            
+            initPeer(code, creator);
+            
+            showToast(creator ? 'Sala criada!' : 'Entrou na sala!', 'success');
+            addSystemMessage(creator ? 'Você criou a sala' : 'Você entrou na sala');
+        }
+        
+        function leaveRoom() {
+            if (confirm('Sair da sala?')) {
+                if (peer) peer.destroy();
+                window.location.href = window.location.pathname;
+            }
+        }
+        
+        function goHome() {
+            if (currentRoom && confirm('Sair da sala atual?')) {
+                if (peer) peer.destroy();
+                window.location.href = window.location.pathname;
+            }
+        }
+        
+        // Utilities
+        function copyRoomCode() {
+            navigator.clipboard.writeText(currentRoom).then(() => {
+                showToast('Código copiado!', 'success');
+            });
+        }
+        
+        function shareRoom() {
+            const url = `${window.location.origin}${window.location.pathname}?room=${currentRoom}`;
+            navigator.clipboard.writeText(url).then(() => {
+                showToast('Link copiado! Cole no WhatsApp/Discord', 'success');
+            });
+        }
+        
+        function toggleLike() {
+            const icon = document.getElementById('likeIcon');
+            if (icon.classList.contains('far')) {
+                icon.classList.remove('far');
+                icon.classList.add('fas', 'text-red-500');
+                createFloatingEmoji('❤️');
+            } else {
+                icon.classList.remove('fas', 'text-red-500');
+                icon.classList.add('far');
+            }
+        }
+        
+        function updateUserCount() {
+            const count = videoGrid.children.length;
+            document.getElementById('userCount').textContent = `${count} online`;
+        }
+        
+        function showConnectionStatus(status, text) {
+            const el = document.getElementById('connectionStatus');
+            const dot = el.querySelector('.status-dot');
+            const txt = document.getElementById('statusText');
+            
+            el.classList.remove('hidden');
+            dot.className = 'status-dot ' + status;
+            txt.textContent = text;
+        }
+        
+        function hideConnectionStatus() {
+            document.getElementById('connectionStatus').classList.add('hidden');
+        }
+        
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toastIcon');
+            const msg = document.getElementById('toastMessage');
+            
+            msg.textContent = message;
+            
+            if (type === 'success') icon.className = 'fas fa-check-circle text-green-400';
+            else if (type === 'error') icon.className = 'fas fa-exclamation-circle text-red-400';
+            else if (type === 'warning') icon.className = 'fas fa-exclamation-triangle text-yellow-400';
+            else icon.className = 'fas fa-info-circle text-blue-400';
+            
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+        
+        function toggleHelp() {
+            const modal = document.getElementById('helpModal');
+            modal.classList.toggle('hidden');
+            modal.classList.toggle('flex');
+        }
+        
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('videoPlaceholder');
+            
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                });
+            });
+            
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropZone.addEventListener(eventName, () => {
+                    dropZone.classList.add('border-2', 'border-purple-500', 'border-dashed');
+                });
+            });
+            
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropZone.addEventListener(eventName, () => {
+                    dropZone.classList.remove('border-2', 'border-purple-500', 'border-dashed');
+                });
+            });
+            
+            dropZone.addEventListener('drop', (e) => {
+                const files = e.dataTransfer.files;
+                if (files.length > 0 && files[0].type.startsWith('video/')) {
+                    loadVideo({ target: { files: files } });
+                }
+            });
+        }
+        
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT') return;
+            
+            switch(e.code) {
+                case 'Space':
+                    e.preventDefault();
+                    togglePlay();
+                    break;
+                case 'ArrowLeft':
+                    skip(-5);
+                    break;
+                case 'ArrowRight':
+                    skip(5);
+                    break;
+                case 'KeyF':
+                    toggleFullscreen();
+                    break;
+                case 'KeyM':
+                    toggleMic();
+                    break;
+                case 'KeyC':
+                    toggleCamera();
+                    break;
+            }
+        });
+        
+        // Keep screen on
+        if ('wakeLock' in navigator) {
+            navigator.wakeLock.request('screen').catch(() => {});
+        }
+        
+        // Cleanup
+        window.addEventListener('beforeunload', () => {
+            if (peer) peer.destroy();
+        });
+    </script>
+</body>
+</html>
